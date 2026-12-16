@@ -271,6 +271,31 @@ def require_csrf(
     return actor
 
 
+def require_read_csrf(
+    request: Request,
+    actor: AuthenticatedActor = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+    x_csrf_token: str | None = Header(default=None, alias="X-CSRF-Token"),
+) -> AuthenticatedActor:
+    """
+    Validate Origin and X-CSRF-Token without holding a SQLite write lock.
+    Use for endpoints that perform CPU/file parsing before opening a short write transaction.
+    """
+    verify_request_origin(request, settings)
+    if not verify_csrf_token(actor.csrf_token, x_csrf_token):
+        raise ApiError(403, "CSRF_FAILED", "Security verification failed. Refresh and try again.")
+    return actor
+
+
+def get_write_session_factory(request: Request):
+    """Return the BEGIN IMMEDIATE sessionmaker for short explicit write transactions."""
+    return getattr(
+        request.app.state,
+        "write_session_factory",
+        request.app.state.session_factory,
+    )
+
+
 def require_shopper(actor: AuthenticatedActor = Depends(get_current_user)) -> AuthenticatedActor:
     return ensure_role(actor, ("shopper",))
 

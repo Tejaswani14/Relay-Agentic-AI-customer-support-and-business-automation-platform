@@ -424,6 +424,94 @@ function createBackendSimulator() {
       });
     }
 
+    if (rawUrl.startsWith("/api/v1/documents?") || rawUrl === "/api/v1/documents") {
+      if (method === "GET") {
+        if (activeUser.role !== "admin") {
+          return json(403, { code: "FORBIDDEN", message: "Admin required", retryable: false });
+        }
+        return json(200, {
+          items: [
+            {
+              document_id: "doc-delivery-help",
+              title: "Delivery Help",
+              category: "Delivery",
+              audience: "customers",
+              active_version: 1,
+              latest_version: 1,
+              data_origin: "seed",
+              created_at: "2025-01-01T00:00:00Z",
+              updated_at: "2025-01-01T00:00:00Z",
+              versions: [
+                {
+                  version_id: "doc-delivery-help-v1",
+                  version_number: 1,
+                  source_filename: "10_delivery_help.md",
+                  content_type: "text/markdown",
+                  file_size_bytes: 512,
+                  checksum_sha256: "abc123",
+                  status: "ACTIVE",
+                  error_reason: null,
+                  chunk_count: 3,
+                  section_headings: ["1. Standard Delivery Timelines"],
+                  preview_text: "## 1. Standard Delivery Timelines\nOrders dispatch within 1 business day.",
+                  published_at: "2025-01-01T00:00:00Z",
+                  retired_at: null,
+                  created_at: "2025-01-01T00:00:00Z",
+                  updated_at: "2025-01-01T00:00:00Z",
+                },
+              ],
+            },
+          ],
+          counts: {
+            total_documents: 1,
+            published_documents: 1,
+            ready_documents: 0,
+            failed_documents: 0,
+            retired_documents: 0,
+          },
+          total_filtered: 1,
+          page: 1,
+          page_size: 100,
+        });
+      }
+    }
+
+    if (rawUrl === "/api/v1/documents/doc-delivery-help/versions/1" && method === "GET") {
+      return json(200, {
+        document_id: "doc-delivery-help",
+        document_title: "Delivery Help",
+        category: "Delivery",
+        version: {
+          version_id: "doc-delivery-help-v1",
+          version_number: 1,
+          source_filename: "10_delivery_help.md",
+          content_type: "text/markdown",
+          file_size_bytes: 512,
+          checksum_sha256: "abc123",
+          status: "ACTIVE",
+          error_reason: null,
+          chunk_count: 3,
+          section_headings: ["1. Standard Delivery Timelines"],
+          preview_text: "## 1. Standard Delivery Timelines\nOrders dispatch within 1 business day.",
+          published_at: "2025-01-01T00:00:00Z",
+          retired_at: null,
+          created_at: "2025-01-01T00:00:00Z",
+          updated_at: "2025-01-01T00:00:00Z",
+        },
+        chunks: [
+          {
+            chunk_id: "dh-1",
+            chunk_index: 0,
+            section_number: "1",
+            section_title: "Standard Delivery Timelines",
+            page_number: null,
+            token_count: 18,
+            text: "Orders dispatch within 1 business day.",
+          },
+        ],
+      });
+    }
+
     return json(501, { code: "NOT_IMPLEMENTED", message: "Not wired yet", retryable: false });
   });
 
@@ -694,18 +782,17 @@ describe("Milestone 09 Live Backend Integration", () => {
     const httpService = new HttpShopperService(client);
     const user = userEvent.setup();
 
-    // Admin signs in -> redirected to /knowledge with Milestone 10 boundary
+    // Admin signs in -> redirected to /knowledge with live SQLite + FTS5 Knowledge Base
     const firstRender = renderLiveApp(["/login"], httpService);
     await screen.findByLabelText(/Email address/i);
     await user.type(screen.getByLabelText(/Email address/i), "admin-1@test.local");
     await user.type(screen.getByLabelText(/Password/i, { selector: "input" }), "ValidPassword4");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    await screen.findByText(
-      /Live Knowledge Base pipeline connects in Milestone 10/i,
-      undefined,
-      { timeout: 5000 }
-    );
+    await screen.findByText(/SQLite \+ FTS5/i, undefined, { timeout: 5000 });
+    expect(
+      (await screen.findAllByText("Delivery Help", undefined, { timeout: 5000 })).length
+    ).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: "AI Reports" }));
     await screen.findByText(
       /Live analytics reporting connects in Milestone 15/i,

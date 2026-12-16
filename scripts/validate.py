@@ -554,7 +554,16 @@ def validate_database_session(
 
     # 9. Document versions + FTS5 active index parity
     checks_run += 1
-    active_versions = session.scalars(select(DocumentVersion).where(DocumentVersion.status == "ACTIVE")).all()
+    all_doc_versions = session.scalars(select(DocumentVersion)).all()
+    for dv in all_doc_versions:
+        actual_count = session.scalar(
+            select(func.count()).select_from(DocumentChunk).where(DocumentChunk.version_id == dv.version_id)
+        ) or 0
+        if actual_count != dv.chunk_count:
+            issues.append(ValidationIssue("document_versions", dv.version_id, "chunk_count_matches_rows", str(actual_count), str(dv.chunk_count)))
+        if dv.status == "FAILED" and actual_count != 0:
+            issues.append(ValidationIssue("document_versions", dv.version_id, "failed_version_zero_chunks", "0", str(actual_count)))
+    active_versions = [v for v in all_doc_versions if v.status == "ACTIVE"]
     active_doc_ids = [v.document_id for v in active_versions]
     if len(active_doc_ids) != len(set(active_doc_ids)):
         issues.append(ValidationIssue("document_versions", "active", "single_active_per_doc", "unique document_id", str(active_doc_ids)))
@@ -606,8 +615,20 @@ def validate_database_session(
             select(func.count()).select_from(Document).where(Document.data_origin == "seed")
         )
         or 0,
-        "active_document_versions": len(active_versions),
-        "document_chunks": session.scalar(select(func.count()).select_from(DocumentChunk)) or 0,
+        "active_document_versions": session.scalar(
+            select(func.count())
+            .select_from(DocumentVersion)
+            .join(Document, Document.document_id == DocumentVersion.document_id)
+            .where(DocumentVersion.status == "ACTIVE", Document.data_origin == "seed")
+        )
+        or 0,
+        "document_chunks": session.scalar(
+            select(func.count())
+            .select_from(DocumentChunk)
+            .join(Document, Document.document_id == DocumentChunk.document_id)
+            .where(Document.data_origin == "seed")
+        )
+        or 0,
     }
 
     checks_run += 1

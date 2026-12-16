@@ -92,8 +92,10 @@ export class RelayHttpClient {
       ...(options.headers ?? {}),
     };
 
-    let serializedBody: string | undefined;
-    if (options.body !== undefined) {
+    let serializedBody: BodyInit | undefined;
+    if (options.body instanceof FormData) {
+      serializedBody = options.body;
+    } else if (options.body !== undefined) {
       headers["Content-Type"] = "application/json";
       serializedBody = JSON.stringify(options.body);
     }

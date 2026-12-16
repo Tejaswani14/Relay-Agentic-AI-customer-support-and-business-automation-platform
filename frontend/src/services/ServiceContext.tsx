@@ -9,31 +9,10 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import type { AdminService } from "./adminService";
 import { getAppDataMode, isMockDataMode, type AppDataMode } from "./appMode";
+import { httpAdminService } from "./httpAdminService";
 import { httpShopperService } from "./httpShopperService";
 import type { StaffService } from "./staffService";
 import type { SupportService, UserSession } from "./supportService";
-
-const productionUnavailableAdminService: AdminService = {
-  isPrototypeMode: false,
-  async listDocuments() {
-    return [];
-  },
-  async uploadDocument() {
-    throw new Error("Live Knowledge API pending Milestone 10.");
-  },
-  async retryFailedVersion() {
-    throw new Error("Live Knowledge API pending Milestone 10.");
-  },
-  async publishVersion() {
-    throw new Error("Live Knowledge API pending Milestone 10.");
-  },
-  async retireVersion() {
-    throw new Error("Live Knowledge API pending Milestone 10.");
-  },
-  async getAnalytics() {
-    throw new Error("Live Reports API pending Milestone 15.");
-  },
-};
 
 const productionUnavailableStaffService: StaffService = {
   isPrototypeMode: false,
@@ -90,7 +69,7 @@ export function SupportAppProvider({
     overrideService ?? httpShopperService
   );
   const [adminService, setAdminService] = useState<AdminService>(
-    overrideAdminService ?? productionUnavailableAdminService
+    overrideAdminService ?? httpAdminService
   );
   const [staffService, setStaffService] = useState<StaffService>(
     overrideStaffService ?? productionUnavailableStaffService
@@ -111,7 +90,7 @@ export function SupportAppProvider({
 
     async function init() {
       let resolvedSupport = overrideService ?? httpShopperService;
-      let resolvedAdmin = overrideAdminService ?? productionUnavailableAdminService;
+      let resolvedAdmin = overrideAdminService ?? httpAdminService;
       let resolvedStaff = overrideStaffService ?? productionUnavailableStaffService;
 
       if (import.meta.env.DEV && isMockDataMode()) {

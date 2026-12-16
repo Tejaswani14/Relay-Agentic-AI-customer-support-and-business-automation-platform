@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend.app.api.auth import router as auth_router
 from backend.app.api.conversations import router as conversations_router
 from backend.app.api.health import router as health_router
+from backend.app.api.knowledge import router as knowledge_router
 from backend.app.api.orders import router as orders_router
 from backend.app.config import Settings, load_settings
 from backend.app.database.session import (
@@ -133,6 +134,7 @@ def create_app(
     application.include_router(auth_router)
     application.include_router(orders_router)
     application.include_router(conversations_router)
+    application.include_router(knowledge_router)
 
     @application.api_route("/api/{full_path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def api_not_found(request: Request, full_path: str) -> JSONResponse:

@@ -13,6 +13,16 @@ export type DocumentVersionStatus =
   | "FAILED"
   | "RETIRED";
 
+export interface DocumentChunkItem {
+  chunk_id: string;
+  chunk_index: number;
+  section_number: string | null;
+  section_title: string;
+  page_number: number | null;
+  token_count: number;
+  text: string;
+}
+
 export interface DocumentVersionRecord {
   version: number;
   status: DocumentVersionStatus;
@@ -28,6 +38,37 @@ export interface DocumentVersionRecord {
   published_at: string | null;
 }
 
+export interface DocumentVersionPreviewData {
+  document_id: string;
+  document_title: string;
+  category: string;
+  version: DocumentVersionRecord;
+  chunks: DocumentChunkItem[];
+}
+
+export interface KnowledgeSearchHit {
+  chunk_id: string;
+  document_id: string;
+  version_id: string;
+  version_number: number;
+  document_title: string;
+  category: string;
+  section_number: string | null;
+  section_title: string;
+  page_number: number | null;
+  chunk_index: number;
+  excerpt: string;
+  bm25_score: number;
+}
+
+export interface KnowledgeSearchData {
+  query: string;
+  category: string | null;
+  retrieval_engine: "sqlite_fts5_bm25";
+  total: number;
+  results: KnowledgeSearchHit[];
+}
+
 export interface KnowledgeDocumentRecord {
   id: string;
   title: string;
@@ -39,6 +80,7 @@ export interface KnowledgeDocumentRecord {
 }
 
 export interface UploadDocumentInput {
+  file?: File;
   file_name: string;
   file_size_bytes: number;
   content_text: string;
@@ -106,6 +148,12 @@ export interface AdminService {
     expectedActiveVersion: number | null
   ): Promise<KnowledgeDocumentRecord>;
   retireVersion(documentId: string, version: number): Promise<KnowledgeDocumentRecord>;
+  getVersionPreview?(documentId: string, version: number): Promise<DocumentVersionPreviewData>;
+  searchKnowledge?(
+    query: string,
+    category?: string,
+    limit?: number
+  ): Promise<KnowledgeSearchData>;
   getAnalytics(filters: AnalyticsFilters): Promise<AnalyticsReport>;
   resetAdminPrototype?(): Promise<void>;
 }

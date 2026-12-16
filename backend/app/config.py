@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     login_rate_limit_attempts: int = Field(default=5, ge=1)
     login_rate_limit_window_seconds: int = Field(default=60, ge=1)
     message_rate_limit_per_minute: int = Field(default=20, ge=1)
+    kb_max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
+    kb_max_pdf_pages: int = Field(default=200, ge=1)
+    kb_max_extracted_chars: int = Field(default=500_000, ge=1000)
+    kb_processing_timeout_seconds: float = Field(default=15.0, gt=0.0)
+    kb_chunk_min_tokens: int = Field(default=180, ge=20)
+    kb_chunk_max_tokens: int = Field(default=220, ge=50)
+    kb_chunk_overlap_tokens: int = Field(default=30, ge=0)
     session_secret: str = Field(default="")
     allowed_origins: str = Field(
         default="http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8000,http://localhost:8000"

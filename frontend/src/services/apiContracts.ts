@@ -119,3 +119,102 @@ export interface SendMessageResponseDto {
   engine_status: EngineStatusDto;
   replayed: boolean;
 }
+
+export type DbDocumentVersionStatusDto =
+  | "STAGED"
+  | "INDEXING"
+  | "READY"
+  | "ACTIVE"
+  | "FAILED"
+  | "RETIRED";
+
+export interface DocumentChunkDto {
+  chunk_id: string;
+  chunk_index: number;
+  section_number: string | null;
+  section_title: string;
+  page_number: number | null;
+  token_count: number;
+  text: string;
+}
+
+export interface DocumentVersionSummaryDto {
+  version_id: string;
+  version_number: number;
+  source_filename: string;
+  content_type: "text/markdown" | "application/pdf";
+  file_size_bytes: number;
+  checksum_sha256: string;
+  status: DbDocumentVersionStatusDto;
+  error_reason: string | null;
+  chunk_count: number;
+  section_headings: string[];
+  preview_text: string;
+  published_at: string | null;
+  retired_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentVersionPreviewDto {
+  document_id: string;
+  document_title: string;
+  category: string;
+  version: DocumentVersionSummaryDto;
+  chunks: DocumentChunkDto[];
+}
+
+export interface KnowledgeDocumentDto {
+  document_id: string;
+  title: string;
+  category: string;
+  audience: string;
+  active_version: number | null;
+  latest_version: number;
+  data_origin: string;
+  created_at: string;
+  updated_at: string;
+  versions: DocumentVersionSummaryDto[];
+}
+
+export interface PaginatedDocumentsDto {
+  items: KnowledgeDocumentDto[];
+  counts: {
+    total_documents: number;
+    published_documents: number;
+    ready_documents: number;
+    failed_documents: number;
+    retired_documents: number;
+  };
+  total_filtered: number;
+  page: number;
+  page_size: number;
+}
+
+export interface DocumentUploadDto {
+  document: KnowledgeDocumentDto;
+  created_version_number: number;
+}
+
+export interface KnowledgeSearchResultDto {
+  chunk_id: string;
+  document_id: string;
+  version_id: string;
+  version_number: number;
+  document_title: string;
+  category: string;
+  section_number: string | null;
+  section_title: string;
+  page_number: number | null;
+  chunk_index: number;
+  excerpt: string;
+  bm25_score: number;
+}
+
+export interface KnowledgeSearchDto {
+  query: string;
+  category: string | null;
+  retrieval_engine: "sqlite_fts5_bm25";
+  total: number;
+  results: KnowledgeSearchResultDto[];
+}

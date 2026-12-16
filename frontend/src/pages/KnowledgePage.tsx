@@ -1,27 +1,30 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpDown, BookOpen, Eye, Upload } from "lucide-react";
+import { ArrowUpDown, Eye, Search, Upload } from "lucide-react";
 import { AdminShell } from "../components/admin/AdminShell";
 import {
   DocumentPreviewDrawer,
   versionStatusBadge,
 } from "../components/admin/DocumentPreviewDrawer";
-import { DocumentUploadModal } from "../components/admin/DocumentUploadModal";
+import { DocumentUploadModal, type UploadWorkflowMode } from "../components/admin/DocumentUploadModal";
 import {
   Button,
   DataTable,
-  EmptyState,
   ErrorState,
   KpiCard,
   KpiGrid,
   Pagination,
   SearchField,
   Select,
+  StatusBadge,
   Tabs,
   useToast,
   type TableColumn,
 } from "../components/ui";
-import type { KnowledgeDocumentRecord } from "../services/adminService";
+import type {
+  KnowledgeDocumentRecord,
+  KnowledgeSearchData,
+} from "../services/adminService";
 import { useSupportApp } from "../services/ServiceContext";
 import { formatIstTimestamp } from "../utils/formatters";
 
@@ -41,10 +44,18 @@ export function KnowledgePage() {
   const pageSize = 5;
 
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadModalMode, setUploadModalMode] = useState<UploadWorkflowMode>("new");
+  const [uploadTargetDocId, setUploadTargetDocId] = useState<string | null>(null);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
   const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+
+  const [retrievalQuery, setRetrievalQuery] = useState("");
+  const [retrievalCategory, setRetrievalCategory] = useState("ALL");
+  const [retrievalResult, setRetrievalResult] = useState<KnowledgeSearchData | null>(null);
+  const [retrievalLoading, setRetrievalLoading] = useState(false);
+  const [retrievalError, setRetrievalError] = useState<string | null>(null);
 
   const {
     data: documents = [],
@@ -55,12 +66,13 @@ export function KnowledgePage() {
   } = useQuery({
     queryKey: ["admin-documents", session?.actor_id],
     queryFn: () => adminService.listDocuments(),
-    enabled: Boolean(session && adminService.isPrototypeMode),
+    enabled: Boolean(session),
   });
 
   useEffect(() => {
     if (documents.length > 0 && !selectedDocId) {
       setSelectedDocId(documents[0].id);
+      setSelectedVersion(documents[0].versions[0]?.version ?? null);
     }
   }, [documents, selectedDocId]);
 
@@ -109,6 +121,43 @@ export function KnowledgePage() {
   }, [filteredAndSorted, page]);
 
   const selectedDoc = documents.find((d) => d.id === selectedDocId) ?? null;
+  const effectivePreviewVersion =
+    selectedVersion ?? selectedDoc?.versions[0]?.version ?? null;
+
+  const { data: versionPreview, isLoading: previewLoading } = useQuery({
+    queryKey: [
+      "admin-version-preview",
+      session?.actor_id,
+      selectedDoc?.id,
+      effectivePreviewVersion,
+    ],
+    queryFn: () =>
+      adminService.getVersionPreview!(selectedDoc!.id, effectivePreviewVersion!),
+    enabled: Boolean(
+      session &&
+        !adminService.isPrototypeMode &&
+        selectedDoc &&
+        effectivePreviewVersion &&
+        adminService.getVersionPreview
+    ),
+  });
+
+  const handleRetrievalSearch = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (!adminService.searchKnowledge) return;
+    setRetrievalLoading(true);
+    setRetrievalError(null);
+    try {
+      const res = await adminService.searchKnowledge(retrievalQuery, retrievalCategory, 6);
+      setRetrievalResult(res);
+    } catch (err) {
+      setRetrievalError(
+        err instanceof Error ? err.message : "Unable to run knowledge retrieval."
+      );
+    } finally {
+      setRetrievalLoading(false);
+    }
+  };
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -127,13 +176,20 @@ export function KnowledgePage() {
     setActionBusy(true);
     try {
       const updated = await adminService.publishVersion(docId, version, expectedActive);
-      await queryClient.invalidateQueries({ queryKey: ["admin-documents", session?.actor_id] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-documents", session?.actor_id] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-version-preview", session?.actor_id] }),
+      ]);
+      setRetrievalResult(null);
       setSelectedDocId(updated.id);
       setSelectedVersion(version);
       pushToast({
         tone: "success",
         title: `${updated.title} v${version} published`,
-        description: "Now active in prototype knowledge state.",
+        description:
+          import.meta.env.DEV && adminService.isPrototypeMode
+            ? "Now active in prototype knowledge state."
+            : "Indexed into SQLite FTS5 for active retrieval.",
       });
     } catch (err) {
       pushToast({
@@ -150,7 +206,11 @@ export function KnowledgePage() {
     setActionBusy(true);
     try {
       const updated = await adminService.retireVersion(docId, version);
-      await queryClient.invalidateQueries({ queryKey: ["admin-documents", session?.actor_id] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-documents", session?.actor_id] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-version-preview", session?.actor_id] }),
+      ]);
+      setRetrievalResult(null);
       setSelectedDocId(updated.id);
       setSelectedVersion(version);
       pushToast({
@@ -172,13 +232,25 @@ export function KnowledgePage() {
     setActionBusy(true);
     try {
       const updated = await adminService.retryFailedVersion(docId, version);
-      await queryClient.invalidateQueries({ queryKey: ["admin-documents", session?.actor_id] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-documents", session?.actor_id] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-version-preview", session?.actor_id] }),
+      ]);
       setSelectedDocId(updated.id);
       setSelectedVersion(version);
-      pushToast({
-        tone: "success",
-        title: "Version re-processed and ready for preview",
-      });
+      const retriedVer = updated.versions.find((v) => v.version === version);
+      if (retriedVer?.status === "FAILED") {
+        pushToast({
+          tone: "error",
+          title: "Re-processing failed",
+          description: retriedVer.error_message ?? undefined,
+        });
+      } else {
+        pushToast({
+          tone: "success",
+          title: "Version re-processed and ready for preview",
+        });
+      }
     } catch (err) {
       pushToast({
         tone: "error",
@@ -226,7 +298,7 @@ export function KnowledgePage() {
       className: "px-3",
       render: (doc) => {
         const latest = doc.versions[0];
-        return latest ? versionStatusBadge(latest.status) : null;
+        return latest ? versionStatusBadge(latest.status, adminService.isPrototypeMode) : null;
       },
     },
     {
@@ -271,29 +343,39 @@ export function KnowledgePage() {
       contextOpen={previewDrawerOpen}
       onContextOpenChange={setPreviewDrawerOpen}
       contextPanel={
-        adminService.isPrototypeMode ? (
-          <DocumentPreviewDrawer
-            document={selectedDoc}
-            initialVersion={selectedVersion}
-            busy={actionBusy}
-            onPublish={handlePublish}
-            onRetire={handleRetire}
-            onRetryFailed={handleRetryFailed}
-          />
-        ) : undefined
+        <DocumentPreviewDrawer
+          document={selectedDoc}
+          initialVersion={selectedVersion}
+          busy={actionBusy}
+          isPrototypeMode={adminService.isPrototypeMode}
+          chunks={versionPreview?.chunks ?? []}
+          chunksLoading={previewLoading}
+          onVersionChange={(v) => setSelectedVersion(v)}
+          onUploadNewVersion={(docId) => {
+            setUploadModalMode("new_version");
+            setUploadTargetDocId(docId);
+            setPreviewDrawerOpen(false);
+            setUploadOpen(true);
+          }}
+          onPublish={handlePublish}
+          onRetire={handleRetire}
+          onRetryFailed={handleRetryFailed}
+        />
       }
       headerActions={
-        adminService.isPrototypeMode ? (
-          <Button
-            variant="primary"
-            aria-label="Upload Document"
-            leftIcon={<Upload size={16} />}
-            onClick={() => setUploadOpen(true)}
-          >
-            <span className="sm:hidden">Upload</span>
-            <span className="hidden sm:inline">Upload Document</span>
-          </Button>
-        ) : undefined
+        <Button
+          variant="primary"
+          aria-label="Upload Document"
+          leftIcon={<Upload size={16} />}
+          onClick={() => {
+            setUploadModalMode("new");
+            setUploadTargetDocId(null);
+            setUploadOpen(true);
+          }}
+        >
+          <span className="sm:hidden">Upload</span>
+          <span className="hidden sm:inline">Upload Document</span>
+        </Button>
       }
     >
       <div className="flex flex-col gap-6">
@@ -308,22 +390,19 @@ export function KnowledgePage() {
           </div>
         </div>
 
-        {!adminService.isPrototypeMode ? (
-          <EmptyState
-            icon={<BookOpen size={22} />}
-            title="Live Knowledge Base pipeline connects in Milestone 10"
-            description="Your administrator session is authenticated against SQLite. Live policy upload, PDF/Markdown parsing, FTS5 indexing, and version management will connect in Milestone 10."
-          />
-        ) : (
-          <>
-
         <KpiGrid>
           <KpiCard
             label="Total documents"
             value={String(counts.total)}
             denominatorLabel="policies"
-            badgeText="Seeded catalog"
-            badgeTone="neutral"
+            badgeText={
+              import.meta.env.DEV && adminService.isPrototypeMode
+                ? "Seeded catalog"
+                : "SQLite + FTS5"
+            }
+            badgeTone={
+              import.meta.env.DEV && adminService.isPrototypeMode ? "neutral" : "brand"
+            }
           />
           <KpiCard
             label="Published documents"
@@ -457,38 +536,147 @@ export function KnowledgePage() {
             onPageChange={setPage}
           />
         )}
-          </>
+
+        {adminService.searchKnowledge && (
+          <section
+            aria-label="Knowledge Retrieval Verification"
+            className="flex flex-col gap-3 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--panel)] p-4 shadow-[var(--shadow-panel)]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[16px] leading-[24px] font-semibold text-[var(--ink)]">
+                  Test Active Policy Retrieval
+                </h2>
+                <p className="text-[13px] leading-[18px] text-[var(--muted)]">
+                  Searches only currently published policy versions indexed in SQLite FTS5.
+                </p>
+              </div>
+              <StatusBadge tone="brand">SQLite FTS5 · Active versions only</StatusBadge>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleRetrievalSearch(e)}
+              className="grid gap-3 sm:grid-cols-[1fr_190px_auto] sm:items-end"
+            >
+              <SearchField
+                label="Test search query"
+                value={retrievalQuery}
+                onChange={setRetrievalQuery}
+                placeholder="e.g. parcel delivered missing 48 hours"
+              />
+              <Select
+                label="Filter category"
+                value={retrievalCategory}
+                onValueChange={setRetrievalCategory}
+                options={[
+                  { value: "ALL", label: "All categories" },
+                  { value: "Delivery", label: "Delivery" },
+                  { value: "Returns & Refunds", label: "Returns & Refunds" },
+                  { value: "Payments & Billing", label: "Payments & Billing" },
+                  { value: "Orders & Warranty", label: "Orders & Warranty" },
+                  { value: "General", label: "General" },
+                ]}
+              />
+              <Button
+                type="submit"
+                variant="secondary"
+                loading={retrievalLoading}
+                loadingLabel="Searching…"
+                leftIcon={<Search size={15} />}
+              >
+                Search policies
+              </Button>
+            </form>
+
+            {retrievalError && (
+              <ErrorState
+                title="Retrieval search failed"
+                message={retrievalError}
+                onRetry={() => void handleRetrievalSearch()}
+              />
+            )}
+
+            {retrievalResult && (
+              <div className="flex flex-col gap-2.5 border-t border-[var(--line)] pt-3">
+                <p className="text-[13px] font-medium text-[var(--muted)]">
+                  {retrievalResult.total} matching{" "}
+                  {retrievalResult.total === 1 ? "passage" : "passages"}
+                  {retrievalResult.query ? ` for "${retrievalResult.query}"` : ""}
+                </p>
+                {retrievalResult.results.length === 0 ? (
+                  <p className="text-[13px] text-[var(--muted)]">
+                    No active published policy chunks matched this query. Ready, failed, and
+                    retired versions are excluded from search.
+                  </p>
+                ) : (
+                  <div className="grid gap-2.5">
+                    {retrievalResult.results.map((hit) => (
+                      <div
+                        key={hit.chunk_id}
+                        className="rounded-[var(--radius-control)] border border-[var(--line)] bg-[var(--canvas)] p-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[14px] font-semibold text-[var(--ink)]">
+                            {hit.document_title} · v{hit.version_number}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusBadge tone="neutral">{hit.category}</StatusBadge>
+                            <StatusBadge tone="neutral">
+                              BM25 {Math.abs(hit.bm25_score).toFixed(2)}
+                            </StatusBadge>
+                          </div>
+                        </div>
+                        <p className="mt-1 text-[12px] font-medium text-[var(--action)]">
+                          {hit.section_number
+                            ? `Section ${hit.section_number}: ${hit.section_title}`
+                            : hit.section_title}
+                          {hit.page_number ? ` · Page ${hit.page_number}` : ""}
+                        </p>
+                        <p className="mt-1.5 text-[13px] leading-[19px] text-[var(--ink)]">
+                          {hit.excerpt}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
         )}
       </div>
 
-      {adminService.isPrototypeMode && (
-        <DocumentUploadModal
-          open={uploadOpen}
-          onOpenChange={setUploadOpen}
-          existingDocuments={documents}
-          onUpload={(input) => adminService.uploadDocument(input)}
-          onUploaded={async (doc, verNum) => {
-            await queryClient.invalidateQueries({ queryKey: ["admin-documents", session?.actor_id] });
-            setSelectedDocId(doc.id);
-            setSelectedVersion(verNum);
-            if (window.innerWidth < 1280) {
-              setPreviewDrawerOpen(true);
-            }
-            const uploadedVer = doc.versions.find((v) => v.version === verNum);
-            pushToast({
-              tone: uploadedVer?.status === "FAILED" ? "error" : "success",
-              title:
-                uploadedVer?.status === "FAILED"
-                  ? `${doc.title} v${verNum} failed processing`
-                  : `${doc.title} v${verNum} staged and ready`,
-              description:
-                uploadedVer?.status === "FAILED"
-                  ? "Previous active version remains unchanged."
-                  : "Inspect the preview panel before publishing.",
-            });
-          }}
-        />
-      )}
+      <DocumentUploadModal
+        open={uploadOpen}
+        onOpenChange={setUploadOpen}
+        existingDocuments={documents}
+        initialMode={uploadModalMode}
+        initialDocumentId={uploadTargetDocId}
+        isPrototypeMode={adminService.isPrototypeMode}
+        onUpload={(input) => adminService.uploadDocument(input)}
+        onUploaded={async (doc, verNum) => {
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["admin-documents", session?.actor_id] }),
+            queryClient.invalidateQueries({ queryKey: ["admin-version-preview", session?.actor_id] }),
+          ]);
+          setSelectedDocId(doc.id);
+          setSelectedVersion(verNum);
+          if (window.innerWidth < 1280) {
+            setPreviewDrawerOpen(true);
+          }
+          const uploadedVer = doc.versions.find((v) => v.version === verNum);
+          pushToast({
+            tone: uploadedVer?.status === "FAILED" ? "error" : "success",
+            title:
+              uploadedVer?.status === "FAILED"
+                ? `${doc.title} v${verNum} failed processing`
+                : `${doc.title} v${verNum} staged and ready`,
+            description:
+              uploadedVer?.status === "FAILED"
+                ? uploadedVer.error_message ?? "Previous active version remains unchanged."
+                : "Inspect the preview panel before publishing.",
+          });
+        }}
+      />
     </AdminShell>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, FileText, Trash2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileText, Trash2, Upload } from "lucide-react";
 import type {
+  DocumentChunkItem,
   DocumentVersionRecord,
   DocumentVersionStatus,
   KnowledgeDocumentRecord,
@@ -16,11 +17,14 @@ import {
 } from "../ui";
 import { cn } from "../ui/cn";
 
-export function versionStatusBadge(status: DocumentVersionStatus) {
+export function versionStatusBadge(status: DocumentVersionStatus, isPrototypeMode = false) {
   const map: Record<DocumentVersionStatus, { label: string; tone: BadgeTone }> = {
     PUBLISHED: { label: "Published", tone: "success" },
     READY: { label: "Ready", tone: "brand" },
-    PROCESSING: { label: "Processing (simulated)", tone: "waiting" },
+    PROCESSING: {
+      label: import.meta.env.DEV && isPrototypeMode ? "Processing (simulated)" : "Processing",
+      tone: "waiting",
+    },
     STAGED: { label: "Staged", tone: "waiting" },
     FAILED: { label: "Failed", tone: "error" },
     RETIRED: { label: "Retired", tone: "neutral" },
@@ -33,6 +37,11 @@ export interface DocumentPreviewDrawerProps {
   document: KnowledgeDocumentRecord | null;
   initialVersion?: number | null;
   busy?: boolean;
+  isPrototypeMode?: boolean;
+  chunks?: DocumentChunkItem[];
+  chunksLoading?: boolean;
+  onVersionChange?: (version: number) => void;
+  onUploadNewVersion?: (documentId: string) => void;
   onPublish: (documentId: string, version: number, expectedActive: number | null) => Promise<void>;
   onRetire: (documentId: string, version: number) => Promise<void>;
   onRetryFailed: (documentId: string, version: number) => Promise<void>;
@@ -42,10 +51,16 @@ export function DocumentPreviewDrawer({
   document,
   initialVersion,
   busy = false,
+  isPrototypeMode = false,
+  chunks = [],
+  chunksLoading = false,
+  onVersionChange,
+  onUploadNewVersion,
   onPublish,
   onRetire,
   onRetryFailed,
 }: DocumentPreviewDrawerProps) {
+  const prototypeActive = import.meta.env.DEV && isPrototypeMode;
   const [selectedVersionNum, setSelectedVersionNum] = useState<number | null>(null);
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
   const [retireConfirmOpen, setRetireConfirmOpen] = useState(false);
@@ -84,7 +99,7 @@ export function DocumentPreviewDrawer({
               {document.title}
             </h2>
           </div>
-          {versionStatusBadge(version.status)}
+          {versionStatusBadge(version.status, isPrototypeMode)}
         </div>
 
         {/* Version Switcher */}
@@ -99,7 +114,10 @@ export function DocumentPreviewDrawer({
                 <button
                   key={ver.version}
                   type="button"
-                  onClick={() => setSelectedVersionNum(ver.version)}
+                  onClick={() => {
+                    setSelectedVersionNum(ver.version);
+                    onVersionChange?.(ver.version);
+                  }}
                   className={cn(
                     "inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] border px-2.5 py-1 text-[13px] font-semibold transition-colors",
                     active
@@ -115,7 +133,11 @@ export function DocumentPreviewDrawer({
                         ? "Failed"
                         : ver.status === "READY"
                           ? "Ready"
-                          : "Retired"}
+                          : ver.status === "PROCESSING"
+                            ? "Processing"
+                            : ver.status === "STAGED"
+                              ? "Staged"
+                              : "Retired"}
                   </span>
                 </button>
               );
@@ -132,9 +154,13 @@ export function DocumentPreviewDrawer({
             </dd>
           </div>
           <div>
-            <dt className="text-[var(--muted)]">Simulated chunk count</dt>
+            <dt className="text-[var(--muted)]">
+              {prototypeActive ? "Simulated chunk count" : "Indexed chunks"}
+            </dt>
             <dd className="mt-0.5 font-semibold text-[var(--ink)]">
-              {version.simulated_chunk_count} (prototype)
+              {prototypeActive
+                ? `${version.simulated_chunk_count} (prototype)`
+                : version.simulated_chunk_count}
             </dd>
           </div>
           <div className="col-span-2">
@@ -149,7 +175,7 @@ export function DocumentPreviewDrawer({
 
         {version.status === "FAILED" && (
           <ErrorState
-            title="Simulated processing failed"
+            title={prototypeActive ? "Simulated processing failed" : "Document processing failed"}
             message={
               version.error_message ??
               "This upload failed validation. Previous published versions remain active."
@@ -181,12 +207,46 @@ export function DocumentPreviewDrawer({
 
             <div>
               <p className="mb-1.5 text-[13px] font-semibold text-[var(--ink)]">
-                Sample extracted text
+                {prototypeActive ? "Sample extracted text" : "Extracted text preview"}
               </p>
               <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-[var(--radius-control)] border border-[var(--line)] bg-[var(--canvas)] p-3 font-sans text-[13px] leading-[20px] text-[var(--ink)]">
                 {version.extracted_preview}
               </pre>
             </div>
+
+            {!prototypeActive && (
+              <div>
+                <p className="mb-1.5 text-[13px] font-semibold text-[var(--ink)]">
+                  Indexed chunks ({chunksLoading ? "…" : chunks.length})
+                </p>
+                {chunksLoading ? (
+                  <p className="text-[12px] text-[var(--muted)]">Loading chunk breakdown…</p>
+                ) : (
+                  <div className="flex max-h-56 flex-col gap-2 overflow-y-auto pr-1">
+                    {chunks.map((chunk) => (
+                      <div
+                        key={chunk.chunk_id}
+                        className="rounded-[var(--radius-control)] border border-[var(--line)] bg-[var(--panel)] p-2.5 text-[12px] leading-[18px]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1 font-semibold text-[var(--ink)]">
+                          <span>
+                            #{chunk.chunk_index + 1} ·{" "}
+                            {chunk.section_number
+                              ? `${chunk.section_number}. ${chunk.section_title}`
+                              : chunk.section_title}
+                          </span>
+                          <span className="font-mono text-[11px] font-normal text-[var(--muted)]">
+                            {chunk.page_number ? `p.${chunk.page_number} · ` : ""}
+                            {chunk.token_count} tok
+                          </span>
+                        </div>
+                        <p className="mt-1 whitespace-pre-wrap text-[var(--muted)]">{chunk.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </>
         )}
 
@@ -197,31 +257,40 @@ export function DocumentPreviewDrawer({
         )}
 
         {/* Action controls */}
-        {(version.status === "READY" || version.status === "PUBLISHED") && (
-          <div className="flex flex-wrap gap-2 border-t border-[var(--line)] pt-3">
-            {version.status === "READY" && (
-              <Button
-                variant="primary"
-                disabled={busy}
-                leftIcon={<CheckCircle2 size={16} />}
-                onClick={() => setPublishConfirmOpen(true)}
-              >
-                Publish v{version.version}
-              </Button>
-            )}
+        <div className="flex flex-wrap gap-2 border-t border-[var(--line)] pt-3">
+          {onUploadNewVersion && (
+            <Button
+              variant="secondary"
+              disabled={busy}
+              leftIcon={<Upload size={15} />}
+              onClick={() => onUploadNewVersion(document.id)}
+            >
+              Upload New Version
+            </Button>
+          )}
 
-            {version.status === "PUBLISHED" && (
-              <Button
-                variant="destructive"
-                disabled={busy}
-                leftIcon={<Trash2 size={15} />}
-                onClick={() => setRetireConfirmOpen(true)}
-              >
-                Retire v{version.version}
-              </Button>
-            )}
-          </div>
-        )}
+          {version.status === "READY" && (
+            <Button
+              variant="primary"
+              disabled={busy}
+              leftIcon={<CheckCircle2 size={16} />}
+              onClick={() => setPublishConfirmOpen(true)}
+            >
+              Publish v{version.version}
+            </Button>
+          )}
+
+          {version.status === "PUBLISHED" && (
+            <Button
+              variant="destructive"
+              disabled={busy}
+              leftIcon={<Trash2 size={15} />}
+              onClick={() => setRetireConfirmOpen(true)}
+            >
+              Retire v{version.version}
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Publish confirmation */}
@@ -248,8 +317,8 @@ export function DocumentPreviewDrawer({
               {document.title} · v{version.version}
             </p>
             <p className="mt-1 text-[var(--muted)]">
-              Simulated chunk count: {version.simulated_chunk_count} · Sections:{" "}
-              {version.section_headings.length}
+              {prototypeActive ? "Simulated chunk count" : "Indexed chunks"}:{" "}
+              {version.simulated_chunk_count} · Sections: {version.section_headings.length}
             </p>
           </div>
         }

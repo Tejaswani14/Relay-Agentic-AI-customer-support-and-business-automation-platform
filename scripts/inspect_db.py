@@ -126,6 +126,53 @@ def inspect_database(db_path: Path = DEFAULT_DB_PATH) -> int:
                 f"(paid {format_inr_from_paise(o['paid_paise'])}, refunded {format_inr_from_paise(o['refunded_paise'])})"
             )
 
+        # Knowledge base summary (read-only)
+        kb_docs = conn.execute(
+            """
+            SELECT
+                d.document_id,
+                d.title,
+                d.category,
+                d.data_origin,
+                COUNT(dv.version_id) AS version_count,
+                MAX(CASE WHEN dv.status = 'ACTIVE' THEN dv.version_number END) AS active_ver
+            FROM documents d
+            LEFT JOIN document_versions dv ON dv.document_id = d.document_id
+            GROUP BY d.document_id
+            ORDER BY d.created_at, d.document_id
+            """
+        ).fetchall()
+        kb_status_rows = conn.execute(
+            """
+            SELECT status, COUNT(*) AS cnt
+            FROM document_versions
+            GROUP BY status
+            ORDER BY status
+            """
+        ).fetchall()
+        active_chunk_count = conn.execute(
+            """
+            SELECT COUNT(*)
+            FROM document_chunks dc
+            JOIN document_versions dv ON dv.version_id = dc.version_id
+            WHERE dv.status = 'ACTIVE'
+            """
+        ).fetchone()[0]
+        fts_total_count = conn.execute(
+            "SELECT COUNT(*) FROM document_chunks_fts"
+        ).fetchone()[0]
+        fts_parity_ok = active_chunk_count == fts_total_count
+        status_summary = ", ".join(f"{r['status']}={r['cnt']}" for r in kb_status_rows) or "none"
+        print(f"\nKnowledge Base summary (FTS5 parity: {'OK' if fts_parity_ok else 'MISMATCH'}):")
+        print(f"  - Versions by status: {status_summary}")
+        print(f"  - Active chunks in SQL: {active_chunk_count} | Rows in document_chunks_fts: {fts_total_count}")
+        for kd in kb_docs:
+            active_label = f"v{kd['active_ver']} ACTIVE" if kd["active_ver"] is not None else "no active version"
+            print(
+                f"  - {kd['document_id']} | {kd['title']} ({kd['category']}, origin={kd['data_origin']}) | "
+                f"versions={kd['version_count']} ({active_label})"
+            )
+
         # FTS5 verification
         fts_hits = conn.execute(
             """
@@ -142,7 +189,7 @@ def inspect_database(db_path: Path = DEFAULT_DB_PATH) -> int:
                 f"version={hit['version_id']} | section={hit['section_title']}"
             )
 
-        ok = integrity_ok and len(fk_violations) == 0 and len(fts_hits) > 0
+        ok = integrity_ok and len(fk_violations) == 0 and fts_parity_ok and len(fts_hits) > 0
         print("\nINSPECTION RESULT:", "PASS" if ok else "FAIL")
         return 0 if ok else 1
     except sqlite3.Error as exc:

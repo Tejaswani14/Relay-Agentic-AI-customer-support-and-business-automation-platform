@@ -61,11 +61,11 @@ export function ModalDialog({
             }
           }}
           className={cn(
-            "fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--panel)] p-6 shadow-[var(--shadow-overlay)] focus:outline-none",
+            "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow-overlay)] focus:outline-none",
             className
           )}
         >
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--line)]/60 px-5 pt-5 pb-3.5 sm:px-6 sm:pt-6">
             <div>
               <DialogPrimitive.Title className="text-[20px] leading-[28px] font-semibold text-[var(--ink)]">
                 {title}
@@ -80,9 +80,9 @@ export function ModalDialog({
               <IconButton label="Close dialog" icon={<X size={18} />} />
             </DialogPrimitive.Close>
           </div>
-          <div className="mt-4">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">{children}</div>
           {footer && (
-            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-[var(--line)]/60 bg-[var(--panel)] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6 sm:py-4">
               {footer}
             </div>
           )}
