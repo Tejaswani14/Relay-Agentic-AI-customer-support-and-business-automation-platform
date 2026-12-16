@@ -1,0 +1,12 @@
+{
+  "policy_version": 1,
+  "timezone": "Asia/Kolkata",
+  "return_days": 7,
+  "exchange_days": 7,
+  "damage_report_hours": 48,
+  "refund_business_days": [5, 7],
+  "free_shipping_threshold_paise": 99900,
+  "shipping_fee_paise": 4900,
+  "cancel_statuses": ["PLACED", "PROCESSING"],
+  "queues": ["Shipping", "Returns", "Billing", "General"]
+}

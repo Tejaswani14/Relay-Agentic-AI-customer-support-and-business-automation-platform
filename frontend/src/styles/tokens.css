@@ -1,0 +1,50 @@
+:root {
+  /* Core palette (frontend.md & PRD.md §1.1) */
+  --canvas: #F6F8FB;
+  --panel: #FFFFFF;
+  --ink: #10233B;
+  --muted: #475569;
+  --action: #0F766E;
+  --hover: #115E59;
+  --pressed: #134E4A;
+  --tint: #CCFBF1;
+  --line: #E2E8F0;
+  --field: #64748B;
+  --focus: #1D4ED8;
+
+  /* Semantic status tokens (PRD.md §1.1) */
+  --success-ink: #166534;
+  --success-bg: #DCFCE7;
+  --success-border: #BBF7D0;
+  --waiting-ink: #92400E;
+  --waiting-bg: #FEF3C7;
+  --waiting-border: #FDE68A;
+  --error-ink: #B91C1C;
+  --error-bg: #FEE2E2;
+  --error-border: #FECACA;
+  --disabled-ink: #475569;
+  --disabled-bg: #E2E8F0;
+
+  /* Typography & surface geometry */
+  --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --radius-panel: 12px;
+  --radius-control: 10px;
+  --shadow-panel: 0 1px 2px rgba(16, 35, 59, 0.04), 0 1px 3px rgba(16, 35, 59, 0.03);
+  --shadow-overlay: 0 10px 30px -5px rgba(16, 35, 59, 0.14), 0 4px 12px -2px rgba(16, 35, 59, 0.08);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
